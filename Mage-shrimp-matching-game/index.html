@@ -1,0 +1,195 @@
+<!-- Mage & Shrimp Matching Cards Game
+     Single-file HTML, ready to run (no build). English UI.
+     Save as mage-shrimp-matching-game.html and open in browser.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mage & Shrimp - Matching Card Game</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#7c3aed;--glass:rgba(255,255,255,0.06)}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue';background:linear-gradient(180deg,#061025 0%, #071133 100%);color:#e6eef8;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}
+    .wrap{width:100%;max-width:980px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .lang{font-size:14px;opacity:0.9}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{background:var(--accent);border:0;padding:8px 12px;border-radius:10px;color:white;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.08)}
+    .stats{display:flex;gap:12px;align-items:center;font-size:14px}
+    .board{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;padding:18px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px}
+    .card{background:var(--card);height:110px;border-radius:8px;display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;transform-style:preserve-3d;transition:transform 400ms cubic-bezier(.2,.9,.3,1);box-shadow:0 5px 18px rgba(2,6,23,0.6)}
+    .card.flipped{transform:rotateY(180deg)}
+    .side{position:absolute;inset:0;border-radius:8px;display:flex;align-items:center;justify-content:center;backface-visibility:hidden}
+    .front{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));}
+    .back{transform:rotateY(180deg);background:var(--glass);}
+    .emoji{font-size:44px}
+    .matched{opacity:0.35;cursor:default}
+    .footer{margin-top:14px;font-size:13px;opacity:0.9}
+    /* responsive */
+    @media (max-width:720px){.board{grid-template-columns:repeat(4,1fr)}.card{height:92px}}
+    @media (max-width:420px){.board{grid-template-columns:repeat(3,1fr)}.card{height:80px}.controls{flex-direction:column;align-items:flex-end}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🔮 Mage & 🦐 Shrimp — Matching Card Game</h1>
+        <div class="lang">Interface: English — Simple, no build required.</div>
+      </div>
+      <div class="controls">
+        <div class="stats">
+          <div>Time: <span id="timer">0</span>s</div>
+          <div>Moves: <span id="moves">0</span></div>
+          <div>Matches: <span id="matches">0</span>/9</div>
+        </div>
+        <button id="restart">Restart</button>
+        <button id="hint" class="ghost">Hint</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="board" class="board" role="grid" aria-label="matching board">
+        <!-- cards injected by JS -->
+      </div>
+      <div class="footer">
+        Instruction: Flip two cards to find a match. Match all 9 pairs to win. Good luck! 💫
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const STR = {
+      win: 'Congratulations! All pairs matched — You win! 🎉',
+      hintUsed: 'A pair was shown temporarily.',
+      restart: 'Restarting the game...'
+    };
+
+    const ICONS = {
+      shrimp: '<svg width="56" height="56" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2 12c0 4.418 3.582 8 8 8s8-3.582 8-8-3.582-6.5-8-6.5S2 7.582 2 12z" fill="#FFB4A2"/><path d="M10 8c1.657 0 3 1.343 3 3s-1.343 3-3 3" stroke="#7F1D1D" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      mage: '<svg width="56" height="56" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="8" r="3" fill="#C7B1FF"/><path d="M5 20c2.5-4 11-4 14 0" fill="#6D28D9"/></svg>'
+    };
+
+    const PAIRS = [
+      {type:'shrimp', label:'Shrimp 1'},
+      {type:'shrimp', label:'Shrimp 2'},
+      {type:'shrimp', label:'Shrimp 3'},
+      {type:'shrimp', label:'Shrimp 4'},
+      {type:'shrimp', label:'Shrimp 5'},
+      {type:'shrimp', label:'Shrimp 6'},
+      {type:'mage', label:'Magic 1'},
+      {type:'mage', label:'Magic 2'},
+      {type:'mage', label:'Magic 3'}
+    ];
+
+    let boardEl = document.getElementById('board');
+    let timerEl = document.getElementById('timer');
+    let movesEl = document.getElementById('moves');
+    let matchesEl = document.getElementById('matches');
+
+    let state = {first:null, second:null, lock:false, moves:0, matches:0, seconds:0, interval:null};
+
+    function shuffle(a){
+      for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+      return a;
+    }
+
+    function buildDeck(){
+      const deck = [];
+      PAIRS.forEach((p,idx)=>{
+        deck.push({...p,id:idx+'a'});
+        deck.push({...p,id:idx+'b'});
+      });
+      return shuffle(deck);
+    }
+
+    function render(){
+      boardEl.innerHTML='';
+      const deck = buildDeck();
+      deck.forEach(card=>{
+        const el = document.createElement('div');
+        el.className='card';
+        el.tabIndex=0;
+        el.setAttribute('data-id',card.id);
+        el.setAttribute('data-type',card.type);
+        el.innerHTML = `
+          <div class="side front"></div>
+          <div class="side back">${card.type==='shrimp'?ICONS.shrimp:ICONS.mage}<div style="position:absolute;bottom:6px;font-size:10px;opacity:0.75">${card.label}</div></div>
+        `;
+        el.addEventListener('click',()=>onCardClick(el));
+        el.addEventListener('keydown',(e)=>{if(e.key==='Enter' || e.key===' ') onCardClick(el)});
+        boardEl.appendChild(el);
+      });
+    }
+
+    function startTimer(){
+      clearInterval(state.interval);
+      state.seconds=0;timerEl.textContent='0';
+      state.interval = setInterval(()=>{state.seconds++; timerEl.textContent = state.seconds},1000);
+    }
+
+    function stopTimer(){clearInterval(state.interval);state.interval=null}
+
+    function onCardClick(el){
+      if(state.lock) return;
+      if(el.classList.contains('flipped')||el.classList.contains('matched')) return;
+      el.classList.add('flipped');
+      if(!state.first){state.first=el; if(state.moves===0 && state.seconds===0) startTimer(); return}
+      state.second=el; state.lock=true; state.moves++; movesEl.textContent=state.moves;
+
+      const t1 = state.first.getAttribute('data-type');
+      const t2 = state.second.getAttribute('data-type');
+      const l1 = state.first.querySelector('.back').innerText;
+      const l2 = state.second.querySelector('.back').innerText;
+
+      if(t1===t2 && l1===l2){
+        setTimeout(()=>{
+          state.first.classList.add('matched');
+          state.second.classList.add('matched');
+          state.matches++; matchesEl.textContent = state.matches;
+          state.first=null; state.second=null; state.lock=false;
+          if(state.matches===PAIRS.length){
+            stopTimer(); setTimeout(()=>alert(STR.win + '\n\nTime: '+state.seconds+'s, Moves: '+state.moves),200);
+          }
+        },400);
+      } else {
+        setTimeout(()=>{
+          state.first.classList.remove('flipped');
+          state.second.classList.remove('flipped');
+          state.first=null; state.second=null; state.lock=false;
+        },800);
+      }
+    }
+
+    document.getElementById('restart').addEventListener('click',()=>{
+      alert(STR.restart);
+      reset();
+    });
+
+    document.getElementById('hint').addEventListener('click',()=>{
+      const unmatched = Array.from(document.querySelectorAll('.card:not(.matched):not(.flipped)'));
+      if(unmatched.length<2) return;
+      const groups = {};
+      unmatched.forEach(c=>{const key=c.querySelector('.back').innerText; if(!groups[key]) groups[key]=[]; groups[key].push(c)});
+      let pair=null;
+      for(const k in groups){ if(groups[k].length>=2){pair=groups[k].slice(0,2); break}};
+      if(!pair) return alert('No pair available');
+      pair.forEach(x=>x.classList.add('flipped'));
+      setTimeout(()=>pair.forEach(x=>x.classList.remove('flipped')),900);
+      alert(STR.hintUsed);
+    });
+
+    function reset(){
+      stopTimer(); state={first:null,second:null,lock:false,moves:0,matches:0,seconds:0,interval:null};
+      movesEl.textContent='0'; matchesEl.textContent='0'; timerEl.textContent='0';
+      render();
+    }
+
+    render();
+  </script>
+</body>
+</html>
